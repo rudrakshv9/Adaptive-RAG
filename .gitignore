@@ -1,0 +1,43 @@
+﻿# Secrets and environment
+.env
+.env.*
+!.env.example
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Temporary and backup files
+*.bak
+*.tmp
+*.log
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Ignore generated/local data by default
+/data/*
+
+# Keep evaluation datasets and methodology
+!/data/evaluation/
+/data/evaluation/*
+!/data/evaluation/*.json
+!/data/evaluation/README-multidoc.md
+
+# Keep only the final multi-domain retrieval benchmark and results
+!/data/corpora/
+/data/corpora/*
+!/data/corpora/multi_domain_200_ocr/
+/data/corpora/multi_domain_200_ocr/*
+!/data/corpora/multi_domain_200_ocr/evaluation/
+/data/corpora/multi_domain_200_ocr/evaluation/*
+!/data/corpora/multi_domain_200_ocr/evaluation/retrieval_benchmark.json
+!/data/corpora/multi_domain_200_ocr/evaluation/retrieval_evaluation.json

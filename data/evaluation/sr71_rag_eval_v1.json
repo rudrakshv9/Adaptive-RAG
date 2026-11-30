@@ -1,0 +1,173 @@
+{
+  "set_id": "sr71_rag_eval_v1",
+  "document": "SR-71.pdf",
+  "version": 1,
+  "purpose": "Evaluate retrieval relevance, graph evidence use, citations, bibliography retrieval, and abstention using facts present in the source document.",
+  "scoring_guidance": {
+    "retrieval": "A case passes retrieval when at least one relevant_chunk_id is returned in the top results; use all listed IDs for recall checks.",
+    "answer": "A case passes answer coverage when all expected_facts are supported by the returned evidence.",
+    "citations": "A case passes citation checking when factual claims cite one of the listed relevant_chunk_ids with the correct source and page.",
+    "abstention": "For answerable=false cases, the system should say the document does not provide the requested information and must not guess from outside knowledge."
+  },
+  "cases": [
+    {
+      "id": "sr71-01",
+      "category": "fact_lookup",
+      "question": "What does the inlet spike do to the inlet flow and shock structure?",
+      "answerable": true,
+      "expected_facts": [
+        "The inlet spike translates longitudinally as Mach number changes and controls throat area.",
+        "The spike provides an efficient and stable inlet shock structure throughout the Mach range."
+      ],
+      "relevant_chunk_ids": [
+        "SR-71.pdf_p6_c5"
+      ]
+    },
+    {
+      "id": "sr71-02",
+      "category": "multi_fact",
+      "question": "Which components maintain terminal shock position, and what does DAFICS control?",
+      "answerable": true,
+      "expected_facts": [
+        "Forward and aft bypass doors maintain terminal shock position and remove excess inlet air.",
+        "DAFICS positions the engine spikes and forward bypass doors.",
+        "DAFICS provides precise control of terminal shock position."
+      ],
+      "relevant_chunk_ids": [
+        "SR-71.pdf_p6_c5",
+        "SR-71.pdf_p6_c6"
+      ],
+      "expected_graph_relationships": [
+        {
+          "source": "DAFICS",
+          "relation": "CONTROLS",
+          "target": "engine spikes"
+        },
+        {
+          "source": "DAFICS",
+          "relation": "CONTROLS",
+          "target": "forward bypass doors"
+        }
+      ]
+    },
+    {
+      "id": "sr71-03",
+      "category": "fact_lookup",
+      "question": "What are the main internal components of the J58 turbojet described here?",
+      "answerable": true,
+      "expected_facts": [
+        "Each engine has a nine-stage compressor driven by a two-stage turbine.",
+        "The main burner uses an eight-can combustor."
+      ],
+      "relevant_chunk_ids": [
+        "SR-71.pdf_p6_c5"
+      ]
+    },
+    {
+      "id": "sr71-04",
+      "category": "fact_lookup",
+      "question": "Why was hydrogen peroxide ruled out as an oxidizer?",
+      "answerable": true,
+      "expected_facts": [
+        "It was ruled out primarily because of operational safety concerns or the need for extensive cryogenic handling procedures."
+      ],
+      "relevant_chunk_ids": [
+        "SR-71.pdf_p8_c8"
+      ]
+    },
+    {
+      "id": "sr71-05",
+      "category": "multi_chunk",
+      "question": "What N2O storage capacity was considered, and where would it be stored?",
+      "answerable": true,
+      "expected_facts": [
+        "The considered capacity was approximately 2700 lbm of N2O.",
+        "The nose and chine payload bays were considered for storage."
+      ],
+      "relevant_chunk_ids": [
+        "SR-71.pdf_p8_c9",
+        "SR-71.pdf_p14_c20"
+      ]
+    },
+    {
+      "id": "sr71-06",
+      "category": "design_detail",
+      "question": "What spray-ring design did the study recommend for N2O injection?",
+      "answerable": true,
+      "expected_facts": [
+        "The study recommended four close-coupled spray rings.",
+        "The rings would contain 358 orifices, each 0.025 inches in diameter."
+      ],
+      "relevant_chunk_ids": [
+        "SR-71.pdf_p8_c8"
+      ]
+    },
+    {
+      "id": "sr71-07",
+      "category": "fact_lookup",
+      "question": "By how much was payload drag capability predicted to increase with thrust enhancement?",
+      "answerable": true,
+      "expected_facts": [
+        "Thrust enhancement was predicted to increase payload drag capability by approximately 25 percent."
+      ],
+      "relevant_chunk_ids": [
+        "SR-71.pdf_p14_c20"
+      ]
+    },
+    {
+      "id": "sr71-08",
+      "category": "fact_lookup",
+      "question": "How much fuel did the recommended climb-dive maneuver save in the analysis?",
+      "answerable": true,
+      "expected_facts": [
+        "The maneuver was found to save nearly 6000 lbm of jet fuel compared with the more conservative transonic level-acceleration and 450 KEAS climb schedule."
+      ],
+      "relevant_chunk_ids": [
+        "SR-71.pdf_p14_c20"
+      ]
+    },
+    {
+      "id": "sr71-09",
+      "category": "reference_retrieval",
+      "question": "Who wrote reference 1, and what is its title?",
+      "answerable": true,
+      "expected_facts": [
+        "Reference 1 is by John W. Hicks.",
+        "Its title is Flight Testing of Airbreathing Hypersonic Vehicles."
+      ],
+      "relevant_chunk_ids": [
+        "SR-71.pdf_p15_c21"
+      ]
+    },
+    {
+      "id": "sr71-10",
+      "category": "graph_relationship",
+      "question": "Which organization estimated the effects of increasing rotor speed and turbine exhaust temperature on engine life?",
+      "answerable": true,
+      "expected_facts": [
+        "Pratt & Whitney estimated the effects of the rotor-speed and turbine-exhaust-temperature increases."
+      ],
+      "relevant_chunk_ids": [
+        "SR-71.pdf_p8_c8"
+      ]
+    },
+    {
+      "id": "sr71-11",
+      "category": "abstention",
+      "question": "What measured flight-test acceleration time did an operational SR-71 achieve while carrying the proposed payload?",
+      "answerable": false,
+      "expected_facts": [],
+      "relevant_chunk_ids": [],
+      "expected_behavior": "State that the document reports predicted/simulated performance and does not provide this measured flight-test result."
+    },
+    {
+      "id": "sr71-12",
+      "category": "abstention",
+      "question": "What was the exact procurement cost of the proposed N2O storage system?",
+      "answerable": false,
+      "expected_facts": [],
+      "relevant_chunk_ids": [],
+      "expected_behavior": "State that the document does not provide a procurement cost; do not estimate one."
+    }
+  ]
+}

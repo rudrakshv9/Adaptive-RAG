@@ -1,0 +1,217 @@
+{
+  "format_version": 1,
+  "description": "Manually labelled 25-question multi-domain pilot retrieval benchmark. Five questions per document, with manually assigned relevant chunks.",
+  "corpus": "multi_domain_200_ocr",
+  "questions": [
+    {
+      "id": "Q01",
+      "category": "direct_fact",
+      "question": "What are the main characteristics of ballistic missile rocket engines that make them suitable for delivering payloads over long distances?",
+      "relevant_chunk_ids": [
+        "ballistic-missile-defence-technology-effectivene-2afe2a5b51_p4_c9"
+      ]
+    },
+    {
+      "id": "Q02",
+      "category": "flight_mechanics",
+      "question": "How does a ballistic missile travel most of its distance after its rocket motor stops burning?",
+      "relevant_chunk_ids": [
+        "ballistic-missile-defence-technology-effectivene-2afe2a5b51_p4_c10"
+      ]
+    },
+    {
+      "id": "Q03",
+      "category": "threat_analysis",
+      "question": "Why are the high velocity and high-altitude trajectories of ballistic missiles challenging for defensive systems?",
+      "relevant_chunk_ids": [
+        "ballistic-missile-defence-technology-effectivene-2afe2a5b51_p10_c29"
+      ]
+    },
+    {
+      "id": "Q04",
+      "category": "system_architecture",
+      "question": "How can different missile defence systems be combined into a vertically layered defence structure?",
+      "relevant_chunk_ids": [
+        "ballistic-missile-defence-technology-effectivene-2afe2a5b51_p15_c47",
+        "ballistic-missile-defence-technology-effectivene-2afe2a5b51_p15_c49"
+      ]
+    },
+    {
+      "id": "Q05",
+      "category": "limitations",
+      "question": "Why does the article argue that missile defence effectiveness is limited by both technological and economic constraints?",
+      "relevant_chunk_ids": [
+        "ballistic-missile-defence-technology-effectivene-2afe2a5b51_p13_c40",
+        "ballistic-missile-defence-technology-effectivene-2afe2a5b51_p13_c41",
+        "ballistic-missile-defence-technology-effectivene-2afe2a5b51_p30_c102",
+        "ballistic-missile-defence-technology-effectivene-2afe2a5b51_p30_c103"
+      ]
+    },
+    {
+      "id": "Q06",
+      "category": "research_objective",
+      "question": "What scientific problem does the study investigate in relation to neural fields and Parkinson's disease?",
+      "relevant_chunk_ids": [
+        "biology-1-59aa764eec_p1_c0"
+      ]
+    },
+    {
+      "id": "Q07",
+      "category": "pattern_dynamics",
+      "question": "How does increasing the diffusion coefficient D2 affect the width of stripe patterns?",
+      "relevant_chunk_ids": [
+        "biology-1-59aa764eec_p6_c21",
+        "biology-1-59aa764eec_p4_c14"
+      ]
+    },
+    {
+      "id": "Q08",
+      "category": "pattern_dynamics",
+      "question": "What happens to the spectral pattern as D2 approaches the Turing boundary?",
+      "relevant_chunk_ids": [
+        "biology-1-59aa764eec_p6_c21"
+      ]
+    },
+    {
+      "id": "Q09",
+      "category": "synchronization",
+      "question": "How does increasing diffusion affect inter-layer synchrony in stripe and radial regimes?",
+      "relevant_chunk_ids": [
+        "biology-1-59aa764eec_p11_c42",
+        "biology-1-59aa764eec_p12_c45",
+        "biology-1-59aa764eec_p25_c77"
+      ]
+    },
+    {
+      "id": "Q10",
+      "category": "pattern_dynamics",
+      "question": "How does the amplitude of the inter-layer difference change during coarsening of the branched morphology?",
+      "relevant_chunk_ids": [
+        "biology-1-59aa764eec_p27_c83"
+      ]
+    },
+    {
+      "id": "Q11",
+      "category": "design_comparison",
+      "question": "Why were rotary engines considered attractive for advanced aircraft applications compared with other engine designs?",
+      "relevant_chunk_ids": [
+        "nasa-rotary-engine-f2afd1f3e7_p3_c6"
+      ]
+    },
+    {
+      "id": "Q12",
+      "category": "experimental_method",
+      "question": "What engine configuration and test facility were used for the turbocharged rotary engine experiments?",
+      "relevant_chunk_ids": [
+        "nasa-rotary-engine-f2afd1f3e7_p5_c12"
+      ]
+    },
+    {
+      "id": "Q13",
+      "category": "materials",
+      "question": "What ceramic materials were being investigated for rotary engine apex seals, and what testing was planned?",
+      "relevant_chunk_ids": [
+        "nasa-rotary-engine-f2afd1f3e7_p7_c18"
+      ]
+    },
+    {
+      "id": "Q14",
+      "category": "aircraft_integration",
+      "question": "How was the Cessna Skymaster ground-test aircraft used in the rotary engine research program?",
+      "relevant_chunk_ids": [
+        "nasa-rotary-engine-f2afd1f3e7_p7_c18"
+      ]
+    },
+    {
+      "id": "Q15",
+      "category": "performance",
+      "question": "What improvement in cruise fuel economy was reported in the rotary engine research program?",
+      "relevant_chunk_ids": [
+        "nasa-rotary-engine-f2afd1f3e7_p9_c23"
+      ]
+    },
+    {
+      "id": "Q16",
+      "category": "simulation",
+      "question": "What shock structure and magnetic-field behaviour were observed during the simulated shock evolution?",
+      "relevant_chunk_ids": [
+        "physics-1-0cca3cb38c_p3_c10"
+      ]
+    },
+    {
+      "id": "Q17",
+      "category": "physical_mechanism",
+      "question": "How does shock-drift acceleration produce a field-aligned electron beam?",
+      "relevant_chunk_ids": [
+        "physics-1-0cca3cb38c_p6_c20"
+      ]
+    },
+    {
+      "id": "Q18",
+      "category": "quantitative_fact",
+      "question": "What characteristic reflected-beam velocity does the study estimate using the shock-drift acceleration relation?",
+      "relevant_chunk_ids": [
+        "physics-1-0cca3cb38c_p6_c20"
+      ]
+    },
+    {
+      "id": "Q19",
+      "category": "limitations",
+      "question": "What limitations of the simulation geometry and domain size restrict the conclusions about electron energization?",
+      "relevant_chunk_ids": [
+        "physics-1-0cca3cb38c_p9_c30"
+      ]
+    },
+    {
+      "id": "Q20",
+      "category": "research_scope",
+      "question": "What physical regime is investigated in the study of electron velocity distribution functions?",
+      "relevant_chunk_ids": [
+        "physics-1-0cca3cb38c_p1_c0",
+        "physics-1-0cca3cb38c_p9_c30",
+        "physics-1-0cca3cb38c_p2_c6"
+      ]
+    },
+    {
+      "id": "Q21",
+      "category": "experimental_setup",
+      "question": "What pressure gauges and measurement ranges are used in the COSPINU2 experimental setup?",
+      "relevant_chunk_ids": [
+        "physics-2-75c9201c1d_p4_c15"
+      ]
+    },
+    {
+      "id": "Q22",
+      "category": "experimental_method",
+      "question": "How is the collision rate of water molecules on the substrate estimated during background deposition?",
+      "relevant_chunk_ids": [
+        "physics-2-75c9201c1d_p4_c15"
+      ]
+    },
+    {
+      "id": "Q23",
+      "category": "measurement_limitation",
+      "question": "Why can pressure-based estimates produce unrealistically low densities for background-grown amorphous water ice?",
+      "relevant_chunk_ids": [
+        "physics-2-75c9201c1d_p7_c30"
+      ]
+    },
+    {
+      "id": "Q24",
+      "category": "spectroscopy",
+      "question": "How are dangling-OH spectral features extracted from the infrared measurements?",
+      "relevant_chunk_ids": [
+        "physics-2-75c9201c1d_p8_c33"
+      ]
+    },
+    {
+      "id": "Q25",
+      "category": "experimental_geometry",
+      "question": "How does doser-based deposition affect the spatial distribution of ice thickness, density and molecular flux?",
+      "relevant_chunk_ids": [
+        "physics-2-75c9201c1d_p11_c45",
+        "physics-2-75c9201c1d_p11_c46"
+      ]
+    }
+  ]
+}

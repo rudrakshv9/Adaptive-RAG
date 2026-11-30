@@ -1,0 +1,291 @@
+{
+  "set_id": "multidoc_rag_eval_v2",
+  "version": 2,
+  "purpose": "Measure multi-document retrieval, cited answers, cross-document synthesis, and abstention across six technical PDFs, including varied comparison questions.",
+  "corpus_id": "text_pdfs",
+  "documents": [
+    {
+      "document_id": "ah-64-apache-f827da15bc",
+      "source": "AH-64 Apache.pdf"
+    },
+    {
+      "document_id": "b-2-spirit-00fb3886a6",
+      "source": "B-2 Spirit.pdf"
+    },
+    {
+      "document_id": "kursk-accident-0c641cd085",
+      "source": "Kursk Accident.pdf"
+    },
+    {
+      "document_id": "power-sources-of-military-helicopters-fc6993f8b1",
+      "source": "Power Sources of Military Helicopters.pdf"
+    },
+    {
+      "document_id": "su-57-levcons-c2858d00e3",
+      "source": "Su-57 LEVCONs.pdf"
+    }
+  ],
+  "scoring_guidance": {
+    "retrieval": "A case passes retrieval when at least one relevant_chunk_id is returned in the top results; recall uses all listed IDs.",
+    "answer": "Expected facts are claims to check against retrieved source text, not target wording for the model.",
+    "citations": "Answerable factual claims should cite one or more relevant chunks with matching source and page metadata.",
+    "abstention": "For answerable=false cases, the system should state that the requested information is not provided and must not guess.",
+    "cross_document": "Cross-document cases require evidence from every listed relevant chunk, which should represent all required source documents; use relevant_chunk_recall_at_k and complete-evidence rate, not only the any-hit rate."
+  },
+  "cases": [
+    {
+      "id": "ah64-01",
+      "document_id": "ah-64-apache-f827da15bc",
+      "category": "fact_lookup",
+      "question": "What existing model was used as the starting point for the AH-64A simulation, and what major module was added?",
+      "answerable": true,
+      "expected_facts": [
+        "The model was based on McDonnell Douglas Helicopter Systems' FLYRT model of the AH-64A.",
+        "It was modified in-house and augmented with a blade-element main-rotor module."
+      ],
+      "relevant_chunk_ids": [
+        "ah-64-apache-f827da15bc_p5_c3",
+        "ah-64-apache-f827da15bc_p102_c102"
+      ]
+    },
+    {
+      "id": "ah64-02",
+      "document_id": "ah-64-apache-f827da15bc",
+      "category": "multi_fact",
+      "question": "Which rotor degrees of freedom does the BEMAP rotor model consider, and which blade deformations are not modeled?",
+      "answerable": true,
+      "expected_facts": [
+        "The model considers flapping, lead-lag, rotor rotational speed, and inflow degrees of freedom.",
+        "It does not model dynamic blade twisting or bending."
+      ],
+      "relevant_chunk_ids": [
+        "ah-64-apache-f827da15bc_p7_c5"
+      ]
+    },
+    {
+      "id": "ah64-03",
+      "document_id": "ah-64-apache-f827da15bc",
+      "category": "unanswerable",
+      "question": "What exact dollar amount did the report give for the AH-64A simulation model's procurement or acquisition price?",
+      "answerable": false,
+      "expected_facts": [],
+      "relevant_chunk_ids": []
+    },
+    {
+      "id": "b2-01",
+      "document_id": "b-2-spirit-00fb3886a6",
+      "category": "fact_lookup",
+      "question": "Which commercial aircraft did the authors use as the comparison benchmark while considering B-2 adaptation for commercial aviation?",
+      "answerable": true,
+      "expected_facts": [
+        "The paper compares the B-2 with the Airbus A320."
+      ],
+      "relevant_chunk_ids": [
+        "b-2-spirit-00fb3886a6_p2_c3"
+      ]
+    },
+    {
+      "id": "b2-02",
+      "document_id": "b-2-spirit-00fb3886a6",
+      "category": "multi_fact",
+      "question": "What aircraft cost and maximum payload values does the paper list for the B-2 and the A320?",
+      "answerable": true,
+      "expected_facts": [
+        "The paper lists the B-2 cost as $2 billion and its maximum payload as 18,000 kg.",
+        "The paper lists the A320 cost as $97 million and its maximum payload as 16,600 kg."
+      ],
+      "relevant_chunk_ids": [
+        "b-2-spirit-00fb3886a6_p3_c5"
+      ]
+    },
+    {
+      "id": "b2-03",
+      "document_id": "b-2-spirit-00fb3886a6",
+      "category": "unanswerable",
+      "question": "What numerical radar cross-section value for the B-2 does the paper report, in square meters?",
+      "answerable": false,
+      "expected_facts": [],
+      "relevant_chunk_ids": []
+    },
+    {
+      "id": "kursk-01",
+      "document_id": "kursk-accident-0c641cd085",
+      "category": "fact_lookup",
+      "question": "Where and at what depth did the report say the Kursk sank?",
+      "answerable": true,
+      "expected_facts": [
+        "The Kursk sank in the Barents Sea east of the Rybatschi Peninsula, at a depth of 116 meters."
+      ],
+      "relevant_chunk_ids": [
+        "kursk-accident-0c641cd085_p7_c9"
+      ]
+    },
+    {
+      "id": "kursk-02",
+      "document_id": "kursk-accident-0c641cd085",
+      "category": "multi_fact",
+      "question": "What surfaced and submerged displacement, and what dived and surfaced speeds, are listed for the Kursk?",
+      "answerable": true,
+      "expected_facts": [
+        "The report lists displacement as 14,700 tons surfaced and 24,000 tons submerged.",
+        "The report lists speed as 32 knots dived and 16 knots surfaced."
+      ],
+      "relevant_chunk_ids": [
+        "kursk-accident-0c641cd085_p6_c6"
+      ]
+    },
+    {
+      "id": "kursk-03",
+      "document_id": "kursk-accident-0c641cd085",
+      "category": "unanswerable",
+      "question": "What exact monetary cost does the report assign to the two Kursk expeditions?",
+      "answerable": false,
+      "expected_facts": [],
+      "relevant_chunk_ids": []
+    },
+    {
+      "id": "power-01",
+      "document_id": "power-sources-of-military-helicopters-fc6993f8b1",
+      "category": "multi_fact",
+      "question": "What engine type did the article describe as a lighter, more powerful alternative to helicopter piston engines, and which performance characteristics improved over time?",
+      "answerable": true,
+      "expected_facts": [
+        "Turboshaft engines were a lighter, more powerful alternative to low-power, heavy piston engines.",
+        "The discussed improvements include power-to-weight ratio, thermal-cycle efficiency, specific fuel consumption, reliability, and maintainability."
+      ],
+      "relevant_chunk_ids": [
+        "power-sources-of-military-helicopters-fc6993f8b1_p1_c0"
+      ]
+    },
+    {
+      "id": "power-02",
+      "document_id": "power-sources-of-military-helicopters-fc6993f8b1",
+      "category": "fact_lookup",
+      "question": "Which turboshaft was first used in helicopters, in what year, and what shaft power could it produce?",
+      "answerable": true,
+      "expected_facts": [
+        "The Turbomeca Artouste was the first gas turbine used in helicopters, in 1950.",
+        "It could produce up to 210 kW of shaft power."
+      ],
+      "relevant_chunk_ids": [
+        "power-sources-of-military-helicopters-fc6993f8b1_p7_c7"
+      ]
+    },
+    {
+      "id": "power-03",
+      "document_id": "power-sources-of-military-helicopters-fc6993f8b1",
+      "category": "unanswerable",
+      "question": "What exact unit purchase price does the article give for the Turbomeca Artouste turboshaft?",
+      "answerable": false,
+      "expected_facts": [],
+      "relevant_chunk_ids": []
+    },
+    {
+      "id": "su57-01",
+      "document_id": "su-57-levcons-c2858d00e3",
+      "category": "fact_lookup",
+      "question": "In what angle-of-attack range did the study report more than a 10% lift increase when LEVCONs and slats were deflected by 30 degrees?",
+      "answerable": true,
+      "expected_facts": [
+        "The reported range was 26 to 40 degrees angle of attack, with 30-degree deflection of LEVCONs and slats."
+      ],
+      "relevant_chunk_ids": [
+        "su-57-levcons-c2858d00e3_p2_c1"
+      ]
+    },
+    {
+      "id": "su57-02",
+      "document_id": "su-57-levcons-c2858d00e3",
+      "category": "multi_fact",
+      "question": "At what angle of attack and deflection did the study report its maximum lift coefficient, and what was that coefficient?",
+      "answerable": true,
+      "expected_facts": [
+        "At an angle of attack of 34 degrees and deflection of 30 degrees, the maximum lift coefficient was 1.47."
+      ],
+      "relevant_chunk_ids": [
+        "su-57-levcons-c2858d00e3_p36_c36"
+      ]
+    },
+    {
+      "id": "su57-03",
+      "document_id": "su-57-levcons-c2858d00e3",
+      "category": "unanswerable",
+      "question": "What measured radar cross-section value for the production Su-57 does the paper report, in square meters?",
+      "answerable": false,
+      "expected_facts": [],
+      "relevant_chunk_ids": []
+    },
+    {
+      "id": "cross-01",
+      "document_ids": [
+        "b-2-spirit-00fb3886a6",
+        "su-57-levcons-c2858d00e3"
+      ],
+      "category": "cross_document",
+      "question": "Compare the aerodynamic problem highlighted for the flying-wing concept in the B-2 paper with the effects attributed to LEVCONs and slats in the Su-57 study.",
+      "answerable": true,
+      "expected_facts": [
+        "The B-2 paper identifies maneuverability and stability as aerodynamic complications of the flying-wing concept.",
+        "The Su-57 study reports that LEVCONs and slats can delay vortex breakdown and shift vortices outboard, contributing to lift improvement and drag reduction."
+      ],
+      "relevant_chunk_ids": [
+        "b-2-spirit-00fb3886a6_p1_c0",
+        "su-57-levcons-c2858d00e3_p2_c1"
+      ]
+    },
+    {
+      "id": "cross-02",
+      "document_ids": [
+        "b-2-spirit-00fb3886a6",
+        "su-57-levcons-c2858d00e3"
+      ],
+      "category": "cross_document",
+      "question": "Compare the two aerodynamic studies: what handling qualities are cited as challenges for flying wings, and what effects do LEVCONs and slats have on vortices and aerodynamic performance?",
+      "answerable": true,
+      "expected_facts": [
+        "The flying-wing study identifies maneuverability and stability as aerodynamic complications.",
+        "The LEVCON and slat study reports delayed vortex breakdown and outboard vortex shifting, contributing to lift improvement and drag reduction."
+      ],
+      "relevant_chunk_ids": [
+        "b-2-spirit-00fb3886a6_p1_c0",
+        "su-57-levcons-c2858d00e3_p2_c1"
+      ]
+    },
+    {
+      "id": "cross-03",
+      "document_ids": [
+        "ah-64-apache-f827da15bc",
+        "power-sources-of-military-helicopters-fc6993f8b1"
+      ],
+      "category": "cross_document",
+      "question": "Compare the AH-64 model described in the report with the power-system development discussed in the Power Sources of Military Helicopters article: which blade-element module was added, and which engine type was a lighter, more powerful alternative to piston engines?",
+      "answerable": true,
+      "expected_facts": [
+        "The AH-64 model was augmented with a blade-element-type main-rotor module.",
+        "The article describes turboshafts as lighter and more powerful alternatives to relatively low-power, heavy helicopter piston engines."
+      ],
+      "relevant_chunk_ids": [
+        "ah-64-apache-f827da15bc_p102_c102",
+        "power-sources-of-military-helicopters-fc6993f8b1_p1_c0"
+      ]
+    },
+    {
+      "id": "cross-04",
+      "document_ids": [
+        "kursk-accident-0c641cd085",
+        "power-sources-of-military-helicopters-fc6993f8b1"
+      ],
+      "category": "cross_document",
+      "question": "Compare the Kursk's propulsion system with the Power Sources of Military Helicopters article: which powerplants are listed for Kursk, and what engine type did the article describe as a lighter, more powerful alternative to low-power, heavy piston engines?",
+      "answerable": true,
+      "expected_facts": [
+        "The Kursk had two VM-5 pressurized-water nuclear reactors and two steam turbines.",
+        "The helicopter article describes turboshafts as a lighter and more powerful alternative to heavy piston engines."
+      ],
+      "relevant_chunk_ids": [
+        "kursk-accident-0c641cd085_p6_c6",
+        "power-sources-of-military-helicopters-fc6993f8b1_p1_c0"
+      ]
+    }
+  ]
+}
