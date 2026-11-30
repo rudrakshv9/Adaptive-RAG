@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from langchain_core.documents import Document
 
 from .hybrid import HybridRetriever
 from .reranker import content_terms
@@ -532,23 +533,43 @@ def answer_question(
     supplied_context_chars = 0
     for index, chunk in enumerate(selected, start=1):
         label = _citation_label(index)
-        labels[label] = {
-            "source": chunk.get("source"),
-            "page": chunk.get("page"),
-            "chunk_id": chunk.get("chunk_id"),
-        }
+
         source_text = chunk.get("text", "")
         original_context_chars += len(source_text)
+
         rank = retrieval_rank.get(chunk["chunk_id"])
         context_text = (
             source_text
-            if (rank is not None and rank < 2) or chunk["chunk_id"] in source_balanced_chunk_ids
+            if (rank is not None and rank < 2)
+            or chunk["chunk_id"] in source_balanced_chunk_ids
             else _compress_context_text(question, source_text)
         )
+
         supplied_context_chars += len(context_text)
+
+        # Represent retrieved evidence using LangChain's Document abstraction.
+        evidence_document = Document(
+            page_content=context_text,
+            metadata={
+                "label": label,
+                "source": chunk.get("source"),
+                "page": chunk.get("page"),
+                "chunk_id": chunk.get("chunk_id"),
+            },
+        )
+
+        labels[label] = {
+            "source": evidence_document.metadata["source"],
+            "page": evidence_document.metadata["page"],
+            "chunk_id": evidence_document.metadata["chunk_id"],
+        }
+
         context_chunks.append(
-            f"[{label}] source={chunk.get('source')}; page={chunk.get('page')}; "
-            f"chunk_id={chunk.get('chunk_id')}\n{context_text}"
+            f"[{evidence_document.metadata['label']}] "
+            f"source={evidence_document.metadata['source']}; "
+            f"page={evidence_document.metadata['page']}; "
+            f"chunk_id={evidence_document.metadata['chunk_id']}\n"
+            f"{evidence_document.page_content}"
         )
 
     required_comparison_sources = {

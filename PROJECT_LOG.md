@@ -210,3 +210,15 @@ Downstream vector indexing, graph extraction, and retrieval using this OCR-deriv
 - **Reproducibility:** The evaluation is implemented in `src/retrieval/evaluate_retrieval.py`. The benchmark, corpus files, and saved evaluation report are under `data/corpora/multi_domain_200_ocr/`.
 - **Validation:** The safe automated test suite passed: 55 tests.
 
+
+
+## v0.2.0 — FAISS, NetworkX, and LangChain Core integration
+
+- **FAISS integration:** Replaced the production Python cosine-scoring loop with an exact, in-memory `faiss.IndexFlatIP` index. Corpus and query embeddings are normalized so inner-product scores represent cosine similarity. Existing cached embeddings are reused; no additional embedding API calls are required.
+- **NetworkX integration:** Added `MultiDiGraph` reconstruction in the hybrid retriever and adjacency-based traversal of incoming and outgoing edges. Directed relationships, parallel edges, evidence metadata, and deterministic edge ordering are preserved.
+- **LangChain Core integration:** Represented selected answer evidence using `langchain_core.documents.Document`, with source, page, chunk ID, and citation-label metadata. Gemini generation continues to use the existing Google GenAI client.
+- **Vector-scoring benchmark:** On 356 chunks with 768-dimensional embeddings, measured over 300 alternating iterations after 20 warm-up iterations, median Python cosine scoring took 34.1452 ms and FAISS scoring took 0.2202 ms. This is a 155.06x speedup (approximately 99.35% lower median scoring time). This is a local scoring microbenchmark, not an end-to-end RAG latency measurement; it excludes API calls, graph traversal, reranking, and generation.
+- **Retrieval-quality regression:** Re-ran the five-PDF, 25-question benchmark. Results remained unchanged from the v0.1.0 baseline: Recall@1/3/5 was 59.67%/91.00%/92.00%, HitRate@1/3/5 was 72%/100%/100%, and MRR@5 was 84.67%. The existing 3.33-percentage-point Recall@3 advantage over vector-only retrieval was preserved. No broader retrieval-quality improvement is claimed.
+- **Automated validation:** Added FAISS-versus-cosine equivalence and zero-vector tests, plus NetworkX traversal regression coverage for incoming, outgoing, parallel, between-seed, and unrelated edges. Full test suite: **58 passed**.
+- **Dependencies:** Added `faiss-cpu`, `networkx`, and `langchain-core` to `req.txt`. `pip check` reported no broken requirements.
+- **Limitations:** FAISS currently uses exact CPU search and an in-memory index. The speed result measures vector scoring only. Retrieval quality is evaluated on a small manually labelled benchmark and remains unchanged from the previous release.
