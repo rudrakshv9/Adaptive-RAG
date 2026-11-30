@@ -3,3 +3,6 @@ dotenv
 google-genai
 rich
 streamlit>=1.40,<2
+faiss-cpu>=1.16.0
+networkx>=3.7
+langchain-core>=1.8.5

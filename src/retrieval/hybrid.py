@@ -6,6 +6,10 @@ import math
 import re
 from pathlib import Path
 
+import faiss
+import numpy as np
+import networkx as nx
+
 from .reranker import content_terms, rerank_results
 
 from .index import (
@@ -132,6 +136,7 @@ def _weight_query_terms(
 
 
 def _cosine(left: list[float], right: list[float]) -> float:
+    """Reference cosine implementation retained for testing and benchmarking."""
     if len(left) != len(right):
         raise ValueError("Query and document embedding dimensions do not match.")
     left_norm = math.sqrt(sum(value * value for value in left))
@@ -213,8 +218,66 @@ class HybridRetriever:
         if set(self.chunk_by_id) != set(self.entries):
             raise ValueError("Vector index does not match chunks.json; rebuild the vector index.")
 
+        # Build an exact FAISS inner-product index from cached embeddings.
+        # Normalized vectors make inner product equivalent to cosine similarity.
+        self.faiss_chunk_ids = list(self.entries)
+
+        if self.faiss_chunk_ids:
+            try:
+                embeddings = np.asarray(
+                    [
+                        self.entries[chunk_id]["embedding"]
+                        for chunk_id in self.faiss_chunk_ids
+                    ],
+                    dtype=np.float32,
+                )
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    "Vector index contains invalid embeddings."
+                ) from exc
+
+            if embeddings.shape != (len(self.faiss_chunk_ids), dimensions):
+                raise ValueError(
+                    "Vector index contains invalid embedding dimensions."
+                )
+
+            if not np.isfinite(embeddings).all():
+                raise ValueError(
+                    "Vector index contains non-finite embeddings."
+                )
+
+            faiss.normalize_L2(embeddings)
+
+            self.faiss_index = faiss.IndexFlatIP(dimensions)
+            self.faiss_index.add(embeddings)
+        else:
+            self.faiss_index = None
+
         self.nodes = {node["id"]: node for node in self.graph.get("nodes", [])}
         self.edges = self.graph.get("edges", [])
+
+        # Build a directed multigraph while preserving the original JSON data.
+        self.nx_graph = nx.MultiDiGraph()
+
+        for node_id, node in self.nodes.items():
+            self.nx_graph.add_node(node_id, **node)
+
+        for edge_index, edge in enumerate(self.edges):
+            source = edge.get("source")
+            target = edge.get("target")
+
+            if source is None or target is None:
+                continue
+
+            edge_attributes = dict(edge)
+            edge_attributes["_retrieval_order"] = edge_index
+
+            self.nx_graph.add_edge(
+                source,
+                target,
+                key=edge_index,
+                **edge_attributes,
+            )
 
         self.document_sources = {}
         for chunk in self.chunks:
@@ -235,6 +298,45 @@ class HybridRetriever:
             task_type="RETRIEVAL_QUERY",
             client=self.client,
         )[0]
+
+    def _faiss_vector_scores(
+        self,
+        query_vector: list[float],
+    ) -> dict[str, float]:
+        """Return exact FAISS cosine-similarity scores for all indexed chunks."""
+        if self.faiss_index is None:
+            return {}
+
+        try:
+            query = np.asarray(
+                query_vector,
+                dtype=np.float32,
+            ).reshape(1, -1)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Invalid query embedding.") from exc
+
+        if query.shape[1] != self.dimensions:
+            raise ValueError(
+                "Query embedding dimensions do not match the index."
+            )
+
+        if not np.isfinite(query).all():
+            raise ValueError(
+                "Query embedding contains non-finite values."
+            )
+
+        faiss.normalize_L2(query)
+
+        scores, indices = self.faiss_index.search(
+            query,
+            len(self.faiss_chunk_ids),
+        )
+
+        return {
+            self.faiss_chunk_ids[int(index)]: float(score)
+            for score, index in zip(scores[0], indices[0])
+            if index >= 0
+        }
 
     def _query_entity_scores(self, query: str) -> dict[str, float]:
         query_terms = content_terms(query)
@@ -346,13 +448,19 @@ class HybridRetriever:
         vector_hits = []
         raw_vector_scores = {}
 
-        for chunk_id, entry in self.entries.items():
-            raw_score = _cosine(query_vector, entry["embedding"])
+        faiss_scores = self._faiss_vector_scores(query_vector)
+
+        for chunk_id in self.entries:
+            raw_score = faiss_scores[chunk_id]
             raw_vector_scores[chunk_id] = raw_score
 
             text = self.chunk_by_id[chunk_id].get("text", "")
-            ranking_score = raw_score * (0.45 if _is_figure_ocr(text) else 1.0)
-            vector_hits.append((chunk_id, raw_score, ranking_score))
+            ranking_score = raw_score * (
+                0.45 if _is_figure_ocr(text) else 1.0
+            )
+            vector_hits.append(
+                (chunk_id, raw_score, ranking_score)
+            )
 
         vector_hits.sort(key=lambda item: item[2], reverse=True)
         all_vector_hits = vector_hits
@@ -440,7 +548,36 @@ class HybridRetriever:
 
         minimum_weighted_relevance = 0.35
 
-        for edge in self.edges:
+        # Retrieve only edges incident to matched seed entities.
+        # The dictionary prevents duplicate processing when both endpoints
+        # are seed entities.
+        incident_edges = {}
+
+        for node_id in seed_scores:
+            if node_id not in self.nx_graph:
+                continue
+
+            for source, target, key, edge_data in self.nx_graph.out_edges(
+                node_id,
+                keys=True,
+                data=True,
+            ):
+                incident_edges[key] = edge_data
+
+            for source, target, key, edge_data in self.nx_graph.in_edges(
+                node_id,
+                keys=True,
+                data=True,
+            ):
+                incident_edges[key] = edge_data
+
+        # Preserve original JSON edge order for deterministic tie handling.
+        ordered_edges = sorted(
+            incident_edges.values(),
+            key=lambda edge: edge["_retrieval_order"],
+        )
+
+        for edge in ordered_edges:
             source = edge.get("source")
             target = edge.get("target")
 
