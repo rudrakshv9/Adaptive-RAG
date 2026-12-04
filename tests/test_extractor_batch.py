@@ -407,3 +407,190 @@ def test_relationship_validation_checks_endpoints_and_self_loops():
 
     assert "Evidence quote does not mention the target entity." in reasons
     assert "Self-referential relationship is not allowed." in reasons
+
+
+def test_extractor_import_does_not_initialize_gemini_client_without_api_key(
+    monkeypatch, tmp_path
+):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo_root = str(Path(__file__).resolve().parents[1])
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"GEMINI_API_KEY", "GOOGLE_API_KEY"}
+    }
+    env["PYTHONPATH"] = repo_root
+    script = (
+        "import src.graph.extractor as ext; "
+        "assert ext.client is None"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_run_bulk_extraction_prunes_stale_chunk_entries(tmp_path, monkeypatch):
+    chunks_path = tmp_path / "chunks.json"
+    cache_path = tmp_path / "graph_extractions.json"
+
+    active_chunk = {
+        "chunk_id": "doc_p1_c0",
+        "source": "doc.pdf",
+        "page": 1,
+        "text": "The pump supplies hydraulic fluid to the actuator.",
+    }
+    chunks_path.write_text(json.dumps([active_chunk]), encoding="utf-8")
+
+    fingerprint = extractor.get_chunk_fingerprint(active_chunk, "test-model")
+    stale_cache = {
+        "format_version": 1,
+        "results": {
+            "doc_p1_c0": {
+                "fingerprint": fingerprint,
+                "result": {
+                    "status": "success",
+                    "chunk_id": "doc_p1_c0",
+                    "source": "doc.pdf",
+                    "page": 1,
+                    "entities": [],
+                    "relationships": [],
+                },
+            },
+            "old_removed_chunk": {
+                "fingerprint": "old-fp",
+                "result": {
+                    "status": "success",
+                    "chunk_id": "old_removed_chunk",
+                    "source": "old.pdf",
+                    "page": 1,
+                    "entities": [{"name": "Stale Entity", "type": "OTHER"}],
+                    "relationships": [],
+                },
+            },
+        },
+    }
+    cache_path.write_text(json.dumps(stale_cache), encoding="utf-8")
+    monkeypatch.setattr(extractor, "client", FakeClient("{}"))
+
+    summary = extractor.run_bulk_extraction(
+        model="test-model",
+        chunks_path=chunks_path,
+        output_path=cache_path,
+    )
+
+    assert summary == {"total": 1, "successful": 1, "failed": 0, "cached": 1}
+    saved = json.loads(cache_path.read_text(encoding="utf-8"))
+    assert list(saved["results"]) == ["doc_p1_c0"]
+
+
+def test_run_bulk_extraction_preserves_source_chunk_excluded_by_structure_filter(
+    tmp_path, monkeypatch
+):
+    """Historical cached entries still present in chunks.json must survive extraction runs."""
+    chunks_path = tmp_path / "chunks.json"
+    cache_path = tmp_path / "extractions.json"
+
+    body_chunk = {
+        "chunk_id": "doc_p1_c0",
+        "source": "doc.pdf",
+        "page": 1,
+        "text": "The pump supplies hydraulic fluid to the actuator.",
+    }
+    references_tail_chunk = {
+        "chunk_id": "doc_p2_c1",
+        "source": "doc.pdf",
+        "page": 2,
+        "text": "REFERENCES 1. Smith, A. Hydraulic Manual.",
+    }
+    post_references_chunk = {
+        "chunk_id": "doc_p3_c2",
+        "source": "doc.pdf",
+        "page": 3,
+        "text": "REPORT DOCUMENTATION PAGE for historical technical memorandum.",
+    }
+    chunks_path.write_text(
+        json.dumps([body_chunk, references_tail_chunk, post_references_chunk]),
+        encoding="utf-8",
+    )
+
+    body_fp = extractor.get_chunk_fingerprint(body_chunk, "test-model")
+    cache_payload = {
+        "format_version": 1,
+        "results": {
+            "doc_p1_c0": {
+                "fingerprint": body_fp,
+                "result": {
+                    "status": "success",
+                    "chunk_id": "doc_p1_c0",
+                    "source": "doc.pdf",
+                    "page": 1,
+                    "entities": [{"name": "Pump", "type": "TECHNOLOGY"}],
+                    "relationships": [],
+                },
+            },
+            "doc_p3_c2": {
+                "fingerprint": "legacy-fp",
+                "result": {
+                    "status": "success",
+                    "chunk_id": "doc_p3_c2",
+                    "source": "doc.pdf",
+                    "page": 3,
+                    "entities": [{"name": "Technical Memorandum", "type": "DOCUMENT"}],
+                    "relationships": [],
+                },
+            },
+            "stale_removed_chunk": {
+                "fingerprint": "stale-fp",
+                "result": {
+                    "status": "success",
+                    "chunk_id": "stale_removed_chunk",
+                    "source": "removed.pdf",
+                    "page": 1,
+                    "entities": [{"name": "Stale Entity", "type": "OTHER"}],
+                    "relationships": [],
+                },
+            },
+        },
+    }
+    cache_path.write_text(json.dumps(cache_payload), encoding="utf-8")
+
+    fake_client = FakeClient("{}")
+    monkeypatch.setattr(extractor, "client", fake_client)
+
+    summary = extractor.run_bulk_extraction(
+        model="test-model",
+        chunks_path=chunks_path,
+        output_path=cache_path,
+    )
+
+    # Zero API calls triggered; body chunk cached, post-references chunk preserved, stale chunk pruned.
+    assert fake_client.models.calls == []
+    assert summary == {"total": 1, "successful": 1, "failed": 0, "cached": 1}
+
+    saved = json.loads(cache_path.read_text(encoding="utf-8"))
+    assert "doc_p1_c0" in saved["results"]
+    assert "doc_p3_c2" in saved["results"]
+    assert "stale_removed_chunk" not in saved["results"]
+
+    # Rebuilding graph using chunks.json retains doc_p3_c2 and excludes stale_removed_chunk.
+    import src.graph.builder as builder
+
+    valid_ids = builder.load_chunk_ids(chunks_path)
+    graph, diagnostics, successful, _ = builder.build_knowledge_graph(
+        saved["results"],
+        valid_chunk_ids=valid_ids,
+    )
+    assert successful == 2
+    assert diagnostics["stale_chunks"] == []
+    assert "technical memorandum" in graph.nodes
+    assert "stale entity" not in graph.nodes

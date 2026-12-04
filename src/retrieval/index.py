@@ -122,6 +122,8 @@ def build_vector_index(
     batch_size: int = DEFAULT_BATCH_SIZE,
     request_interval_seconds: float = DEFAULT_REQUEST_INTERVAL_SECONDS,
     client=None,
+    progress_callback=None,
+    cancel_event=None,
 ) -> dict:
     """Embed original retrieval chunks and checkpoint reusable vectors."""
     if dimensions < 1 or batch_size < 1 or request_interval_seconds < 0:
@@ -161,7 +163,10 @@ def build_vector_index(
     }
 
     last_request_at = None
+    embedded_count = 0
     for start in range(0, len(pending), batch_size):
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("Vector indexing cancelled.")
         batch = pending[start:start + batch_size]
         for attempt in range(1, 5):
             if last_request_at is not None:
@@ -199,10 +204,16 @@ def build_vector_index(
                 "embedding": vector,
             }
         _write_index(index, Path(index_path))
+        embedded_count += len(batch)
+        if progress_callback:
+            progress_callback(embedded_count, len(pending))
 
     # Also write an empty/fully-reused index and prune entries for removed chunks.
     if not pending or len(index["entries"]) != len(chunks):
         _write_index(index, Path(index_path))
+        embedded_count += len(batch)
+        if progress_callback:
+            progress_callback(embedded_count, len(pending))
 
     return {
         "total_chunks": len(chunks),

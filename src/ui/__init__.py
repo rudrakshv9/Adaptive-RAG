@@ -1,1 +1,1 @@
-"""User interfaces for Adaptive GraphRAG."""
+"""User interfaces for Adaptive RAG."""

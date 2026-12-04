@@ -71,6 +71,7 @@ def ingest_corpus(
     ocr_fallback: bool = False,
     quality_report_only: bool = False,
     ocr_dpi: int = 300,
+    progress_callback=None,
 ) -> dict:
     """Extract PDFs, report page quality, and optionally apply OCR fallback.
 
@@ -110,7 +111,7 @@ def ingest_corpus(
     document_records = []
     quality_documents = []
 
-    for pdf_path in pdf_paths:
+    for index, pdf_path in enumerate(pdf_paths, start=1):
         relative_path = relative_paths[pdf_path]
         document_id = _document_id(relative_path)
 
@@ -174,6 +175,9 @@ def ingest_corpus(
             ),
             "chunk_count": len(chunks),
         })
+
+        if progress_callback:
+            progress_callback(index, len(pdf_paths), source)
 
     all_quality_pages = [
         page

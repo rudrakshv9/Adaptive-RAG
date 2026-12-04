@@ -372,3 +372,60 @@ def test_relationship_evidence_quote_is_preserved():
     assert evidence[0]["source"] == "test.pdf"
     assert evidence[0]["page"] == 1
     assert evidence[0]["chunk_id"] == "chunk_1"
+
+
+def test_builder_import_does_not_configure_root_logging():
+    import subprocess
+    import sys
+
+    script = (
+        "import logging; "
+        "import src.graph.builder; "
+        "assert logging.getLogger().handlers == []"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_build_knowledge_graph_does_not_mutate_input_extractions():
+    cache = create_extraction_cache()
+    original_count = len(cache["chunk_1"]["result"]["entities"])
+    corrections = {
+        "chunk_1": [
+            {
+                "name": "Unknown Entity",
+                "type": "CONCEPT",
+                "description": "A manually verified entity.",
+            }
+        ]
+    }
+
+    builder.build_knowledge_graph(cache, corrections)
+    builder.build_knowledge_graph(cache, corrections)
+
+    assert len(cache["chunk_1"]["result"]["entities"]) == original_count
+
+
+def test_build_knowledge_graph_filters_stale_chunks():
+    cache = create_extraction_cache()
+
+    graph, diagnostics, successful, failed = builder.build_knowledge_graph(
+        cache,
+        valid_chunk_ids={"chunk_1"},
+    )
+
+    assert successful == 1
+    assert failed == 0
+    assert diagnostics["stale_chunks"] == ["chunk_2", "chunk_3"]
+    all_mentions = [
+        mention["chunk_id"]
+        for _, attrs in graph.nodes(data=True)
+        for mention in json.loads(attrs["mentions"])
+    ]
+    assert "chunk_2" not in all_mentions
+    assert "chunk_1" in all_mentions
