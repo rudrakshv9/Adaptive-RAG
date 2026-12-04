@@ -68,7 +68,7 @@ This file records problems, changes, measured results, and resume-ready outcomes
 - Improved candidate retrieval by widening the vector pool from 5 to 12, recovering a previously missed fuel-performance passage and raising answerable evidence recall from 90% to 100% at top 8.
 - Added resumable evaluation with bounded retries to recover from intermittent Gemini 503 responses without regenerating completed cases.
 
-Keep the 0.886 lexical coverage proxy labeled as approximate if it is mentioned. The cache-latency improvement above is from one repeated query and should be measured over a larger sample before using it as a résumé claim.
+Keep the 0.886 lexical coverage proxy labeled as approximate if it is mentioned. The cache-latency improvement above is from one repeated query and should be measured over a larger sample before using it as a resume claim.
 
 ### Local demo UI
 
@@ -92,7 +92,7 @@ Keep the 0.886 lexical coverage proxy labeled as approximate if it is mentioned.
 
 ### Adaptive source balance for comparison questions
 
-- **Problem:** A comparative question naming two PDFs retrieved only one document’s evidence. The answer prompt then abstained because it lacked the B-2 side of the comparison. Simply increasing the global top-k could add noise without guaranteeing both sides.
+- **Problem:** A comparative question naming two PDFs retrieved only one documentâs evidence. The answer prompt then abstained because it lacked the B-2 side of the comparison. Simply increasing the global top-k could add noise without guaranteeing both sides.
 - **Solution:** Detect comparison-style questions. When a query names multiple source documents, reserve query-relevant candidates from each named document using generic filename matching; when it does not name multiple sources, balance the strongest document matches. Keep one query-relevant passage per source intact through answer-context compression. The answer prompt now asks for evidence from each document before comparing, with a clear abstention format. Ordinary factual retrieval retains its existing ranking path.
 - **Evaluation expansion:** Added `data/evaluation/multidoc_rag_eval_v2.json` with three new reviewed questions: a B-2/Su-57 rewording without document names, AH-64 versus helicopter power sources, and Kursk versus helicopter power sources. The set now has 19 cases total (14 answerable, 5 intended abstentions, and 4 cross-document questions across three source pairs). Corrected one B-2 evidence label to the retrieved passage that explicitly names the A320 benchmark.
 - **Measured impact (19-case answer evaluation):** Saved at `data/evaluation/results/multidoc_rag_answer_eval_v4_sourcebalanced.json`. The run completed 19/19 cases with no errors. Top-8 retrieval hit rate, mean relevant-chunk recall, mean cross-document evidence recall, and complete evidence rate for cross-document cases were all 100%. All four cross-document questions retrieved every required evidence chunk and received cited answers. Citation hit rate and recall were 100%, precision was 82.7%, metadata accuracy was 100%, and all 5/5 intended abstentions were correct. Mean lexical fact-coverage proxy was 81.5% (approximate, not a human correctness score). Mean generation wall time was 3.53s (1.17s model request and 2.36s pacing). The new questions exercise three document pairs and one unnamed-source query, but 19 cases are still a small prototype evaluation rather than evidence of performance on arbitrary PDFs.
@@ -195,24 +195,13 @@ Downstream vector indexing, graph extraction, and retrieval using this OCR-deriv
 - **Comparison:** Vector-only cosine-similarity retrieval against adaptive GraphRAG retrieval, using a top-5 result limit.
 - **Results:** Vector-only Recall@1/3/5 was 60.33%/87.67%/92.67%; adaptive retrieval achieved 59.67%/91.00%/92.00%. Both achieved 72% HitRate@1, 100% HitRate@3 and HitRate@5, and 84.67% MRR@5.
 - **Graph contribution:** Four questions selected graph-enhanced routing; graph retrieval added four chunks across three questions. The other 21 questions used vector-first routing.
-- **Interpretation:** Adaptive retrieval improved Recall@3 by 3.33 percentage points without changing hit rates or MRR. Recall@1 and Recall@5 were marginally lower. This is a promising but modest result on a small manually labelled benchmark, not evidence of universal GraphRAG superiority.
-- **Reproducibility:** The evaluation is implemented in `src/retrieval/evaluate_retrieval.py`. The benchmark, corpus files, and saved evaluation report are under `data/corpora/multi_domain_200_ocr/`.
-- **Validation:** The safe automated test suite passed: 55 tests.
-
-
-### Multi-domain adaptive retrieval evaluation
-
-- **Evaluation corpus:** Five technical PDFs, 356 chunks, and 25 manually labelled retrieval questions.
-- **Comparison:** Vector-only cosine-similarity retrieval against adaptive GraphRAG retrieval, using a top-5 result limit.
-- **Results:** Vector-only Recall@1/3/5 was 60.33%/87.67%/92.67%; adaptive retrieval achieved 59.67%/91.00%/92.00%. Both achieved 72% HitRate@1, 100% HitRate@3 and HitRate@5, and 84.67% MRR@5.
-- **Graph contribution:** Four questions selected graph-enhanced routing; graph retrieval added four chunks across three questions. The other 21 questions used vector-first routing.
 - **Interpretation:** Adaptive retrieval improved Recall@3 by 3.33 percentage points without changing hit rates or MRR. Recall@1 and Recall@5 were marginally lower. This is a modest result on a small manually labelled benchmark, not evidence of universal GraphRAG superiority.
-- **Reproducibility:** The evaluation is implemented in `src/retrieval/evaluate_retrieval.py`. The benchmark, corpus files, and saved evaluation report are under `data/corpora/multi_domain_200_ocr/`.
+- **Reproducibility:** The evaluation is implemented in `src/retrieval/evaluate_retrieval.py`. Development corpus artifacts remain local only (excluded from public Git releases via `.gitignore`).
 - **Validation:** The safe automated test suite passed: 55 tests.
 
 
 
-## v0.2.0 � FAISS, NetworkX, and LangChain Core integration
+## v0.2.0 - FAISS, NetworkX, and LangChain Core integration
 
 - **FAISS integration:** Replaced the production Python cosine-scoring loop with an exact, in-memory `faiss.IndexFlatIP` index. Corpus and query embeddings are normalized so inner-product scores represent cosine similarity. Existing cached embeddings are reused; no additional embedding API calls are required.
 - **NetworkX integration:** Added `MultiDiGraph` reconstruction in the hybrid retriever and adjacency-based traversal of incoming and outgoing edges. Directed relationships, parallel edges, evidence metadata, and deterministic edge ordering are preserved.
@@ -222,3 +211,11 @@ Downstream vector indexing, graph extraction, and retrieval using this OCR-deriv
 - **Automated validation:** Added FAISS-versus-cosine equivalence and zero-vector tests, plus NetworkX traversal regression coverage for incoming, outgoing, parallel, between-seed, and unrelated edges. Full test suite: **58 passed**.
 - **Dependencies:** Added `faiss-cpu`, `networkx`, and `langchain-core` to `req.txt`. `pip check` reported no broken requirements.
 - **Limitations:** FAISS currently uses exact CPU search and an in-memory index. The speed result measures vector scoring only. Retrieval quality is evaluated on a small manually labelled benchmark and remains unchanged from the previous release.
+
+
+## v0.3.0 — Multi-workspace UI, conversational routing, and public distribution
+
+- **Multi-workspace Streamlit application (`src/ui/`):** Replaced the legacy single-corpus prototype UI with a 9-page local-first interface (`Dashboard`, `Document Ingestion`, `Vector Index`, `Graph Extraction`, `Knowledge Graph`, `Chat`, `Evaluation`, `Corpora`, `Settings`), persistent desktop navigation sidebar, background job queue, interactive entity-neighborhood explorer, and connectivity diagnostics.
+- **Conversational intent router (`src/retrieval/router.py`):** Added local pre-retrieval classification into `general`, `workspace_rag`, and `mixed` modes with bounded conversation-context resolution, separate route-isolated answer caching, and plain-language answer formatting backed by the **Sources & retrieval inspector**.
+- **Clean public GitHub distribution:** Untracked development corpus/evaluation files from Git (`data/corpora/`), added `.env.example`, bootstrapped empty data directories cleanly on first run without loading development datasets, and verified empty-state startup + multi-workspace pipeline behavior in an isolated fresh-clone environment.
+- **Automated validation:** Complete offline pytest suite: **137 passed** (unit, extraction/builder, FAISS/NetworkX hybrid retrieval, router/chatbot, connectivity, corpus/evaluation services, and Streamlit `AppTest` UI coverage).

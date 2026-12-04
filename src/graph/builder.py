@@ -4,6 +4,7 @@ import json
 import logging
 import re
 from collections import defaultdict
+from collections.abc import Iterable
 from pathlib import Path
 
 import networkx as nx
@@ -21,11 +22,6 @@ ENTITY_CORRECTIONS_PATH = (
 )
 JSON_OUTPUT_PATH = PROJECT_ROOT / "data" / "processed" / "knowledge_graph.json"
 GRAPHML_OUTPUT_PATH = PROJECT_ROOT / "data" / "processed" / "knowledge_graph.graphml"
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(levelname)s: %(message)s"
-)
 
 logger = logging.getLogger(__name__)
 
@@ -152,16 +148,42 @@ def load_entity_corrections(
     return corrections
 
 
+def load_chunk_ids(path: Path) -> set[str]:
+    """Load valid chunk IDs from a chunks.json file."""
+    if not path.exists():
+        raise FileNotFoundError(f"Chunks file not found: {path}")
+
+    with path.open("r", encoding="utf-8") as file:
+        chunks = json.load(file)
+
+    if not isinstance(chunks, list):
+        raise ValueError("chunks.json must contain a JSON list.")
+
+    return {
+        chunk["chunk_id"]
+        for chunk in chunks
+        if isinstance(chunk, dict) and isinstance(chunk.get("chunk_id"), str)
+    }
+
+
 # ---------------------------------------------------------------------
 # Graph construction
 # ---------------------------------------------------------------------
 
-def build_knowledge_graph(extraction_results: dict, entity_corrections: dict | None = None):
+def build_knowledge_graph(
+    extraction_results: dict,
+    entity_corrections: dict | None = None,
+    valid_chunk_ids: Iterable[str] | None = None,
+):
     if entity_corrections is None:
         entity_corrections = {}
 
     if not isinstance(entity_corrections, dict):
         raise ValueError("entity_corrections must be a dictionary.")
+
+    allowed_chunk_ids = (
+        set(valid_chunk_ids) if valid_chunk_ids is not None else None
+    )
 
     graph = nx.MultiDiGraph()
 
@@ -170,6 +192,7 @@ def build_knowledge_graph(extraction_results: dict, entity_corrections: dict | N
         "malformed_relationships": [],
         "unmatched_relationships": [],
         "collapsed_alias_relationships": [],
+        "stale_chunks": [],
     }
 
     successful_chunks = 0
@@ -182,6 +205,10 @@ def build_knowledge_graph(extraction_results: dict, entity_corrections: dict | N
     pending_relationships = []
 
     for chunk_id, cache_entry in extraction_results.items():
+
+        if allowed_chunk_ids is not None and chunk_id not in allowed_chunk_ids:
+            diagnostics["stale_chunks"].append(chunk_id)
+            continue
 
         if not isinstance(cache_entry, dict):
             failed_or_skipped_chunks += 1
@@ -221,7 +248,7 @@ def build_knowledge_graph(extraction_results: dict, entity_corrections: dict | N
             })
             entities = []
 
-        entities.extend(corrections)
+        entities = [*entities, *corrections]
 
         if not isinstance(relationships, list):
             diagnostics["malformed_relationships"].append({
@@ -516,6 +543,9 @@ def export_graph(
         "collapsed_alias_relationships": len(
             diagnostics["collapsed_alias_relationships"]
         ),
+        "stale_chunks_skipped": len(
+            diagnostics.get("stale_chunks", [])
+        ),
     }
 
     output = {
@@ -539,9 +569,14 @@ def export_graph(
 # ---------------------------------------------------------------------
 
 def main():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(levelname)s: %(message)s"
+    )
     parser = argparse.ArgumentParser(description="Build a knowledge graph from extraction results.")
     parser.add_argument("--extractions", type=Path, default=EXTRACTIONS_PATH)
     parser.add_argument("--corrections", type=Path, default=ENTITY_CORRECTIONS_PATH)
+    parser.add_argument("--chunks", type=Path, default=None)
     parser.add_argument("--output-json", type=Path, default=JSON_OUTPUT_PATH)
     parser.add_argument("--output-graphml", type=Path, default=GRAPHML_OUTPUT_PATH)
     args = parser.parse_args()
@@ -550,13 +585,23 @@ def main():
 
     extraction_results = load_extractions(args.extractions)
     entity_corrections = load_entity_corrections(args.corrections)
+    chunks_path = args.chunks
+    if chunks_path is None:
+        sibling_chunks = args.extractions.parent / "chunks.json"
+        if sibling_chunks.is_file():
+            chunks_path = sibling_chunks
+    valid_chunk_ids = load_chunk_ids(chunks_path) if chunks_path is not None else None
 
     (
         graph,
         diagnostics,
         successful_chunks,
         failed_or_skipped_chunks,
-    ) = build_knowledge_graph(extraction_results, entity_corrections)
+    ) = build_knowledge_graph(
+        extraction_results,
+        entity_corrections,
+        valid_chunk_ids=valid_chunk_ids,
+    )
 
     export_graph(
         graph,

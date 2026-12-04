@@ -70,38 +70,42 @@ def calculate_metrics(results, questions, cutoffs):
     return metrics
 
 
-def main():
-    parser = argparse.ArgumentParser(
-        description="Compare vector-only and adaptive GraphRAG retrieval."
-    )
-    parser.add_argument("--benchmark", type=Path, default=DEFAULT_BENCHMARK)
-    parser.add_argument("--chunks", type=Path, default=DEFAULT_CHUNKS)
-    parser.add_argument("--index", type=Path, default=DEFAULT_INDEX)
-    parser.add_argument("--graph", type=Path, default=DEFAULT_GRAPH)
-    parser.add_argument("--top-k", type=int, default=5)
-    parser.add_argument("--output", type=Path, default=None)
+def run_retrieval_evaluation(
+    benchmark_path: Path = DEFAULT_BENCHMARK,
+    *,
+    chunks_path: Path = DEFAULT_CHUNKS,
+    index_path: Path = DEFAULT_INDEX,
+    graph_path: Path = DEFAULT_GRAPH,
+    top_k: int = 5,
+    output_path: Path | None = None,
+    write_output: bool = True,
+    retriever: HybridRetriever | None = None,
+    client=None,
+    progress_callback=None,
+) -> dict:
+    """Compare vector-only and adaptive GraphRAG retrieval on a benchmark set."""
+    if top_k < 1:
+        raise ValueError("--top-k must be positive.")
 
-    args = parser.parse_args()
-
-    if args.top_k < 1:
-        parser.error("--top-k must be positive.")
-
-    cutoffs = [k for k in (1, 3, 5) if k <= args.top_k]
-    if args.top_k not in cutoffs:
-        cutoffs.append(args.top_k)
+    benchmark_path = Path(benchmark_path)
+    cutoffs = [k for k in (1, 3, 5) if k <= top_k]
+    if top_k not in cutoffs:
+        cutoffs.append(top_k)
     cutoffs = sorted(set(cutoffs))
 
-    benchmark = load_json(args.benchmark)
+    benchmark = load_json(benchmark_path)
     questions = benchmark["questions"]
 
     if not questions:
         raise ValueError("Benchmark contains no questions.")
 
-    retriever = HybridRetriever(
-        chunks_path=args.chunks,
-        index_path=args.index,
-        graph_path=args.graph,
-    )
+    if retriever is None:
+        retriever = HybridRetriever(
+            chunks_path=chunks_path,
+            index_path=index_path,
+            graph_path=graph_path,
+            client=client,
+        )
 
     available_ids = set(retriever.entries)
 
@@ -118,11 +122,6 @@ def main():
     graph_only_candidates = Counter()
     graph_added_chunks = {}
 
-    print(f"Evaluating {len(questions)} questions...")
-    print(f"Vector candidate limit: {args.top_k}")
-    print(f"Graph candidate limit: 5")
-    print(f"Final result limit: {args.top_k}")
-
     for position, question in enumerate(questions, start=1):
         qid = question["id"]
         query = question["question"]
@@ -138,15 +137,15 @@ def main():
         vector_hits.sort(key=lambda item: item[1], reverse=True)
 
         vector_results[qid] = [
-            chunk_id for chunk_id, _ in vector_hits[:args.top_k]
+            chunk_id for chunk_id, _ in vector_hits[:top_k]
         ]
 
         # Adaptive retrieval gets only the same-sized vector candidate pool.
         adaptive = retriever.retrieve(
             query,
-            vector_top_k=args.top_k,
+            vector_top_k=top_k,
             graph_top_k=5,
-            final_top_k=args.top_k,
+            final_top_k=top_k,
         )
 
         adaptive_results[qid] = [
@@ -173,13 +172,16 @@ def main():
         vector_hit = bool(set(vector_results[qid]) & relevant)
         adaptive_hit = bool(set(adaptive_results[qid]) & relevant)
 
-        print(
-            f"[{position:02d}/{len(questions):02d}] "
-            f"{qid} | route={route:<18} "
-            f"vector_hit={str(vector_hit):<5} "
-            f"adaptive_hit={adaptive_hit} "
-            f"graph_added={len(added)}"
-        )
+        if progress_callback:
+            progress_callback(
+                position,
+                len(questions),
+                qid,
+                route,
+                vector_hit,
+                adaptive_hit,
+                len(added),
+            )
 
     vector_metrics = calculate_metrics(
         vector_results, questions, cutoffs
@@ -195,12 +197,12 @@ def main():
     }
 
     report = {
-        "benchmark": str(args.benchmark),
+        "benchmark": str(benchmark_path),
         "corpus": benchmark.get("corpus"),
         "configuration": {
-            "vector_candidate_limit": args.top_k,
+            "vector_candidate_limit": top_k,
             "graph_candidate_limit": 5,
-            "final_result_limit": args.top_k,
+            "final_result_limit": top_k,
             "cutoffs": cutoffs,
         },
         "question_count": len(questions),
@@ -219,6 +221,76 @@ def main():
         },
         "difference": difference,
     }
+
+    resolved_output = None
+    if write_output:
+        resolved_output = Path(output_path) if output_path is not None else (
+            benchmark_path.parent / "retrieval_evaluation.json"
+        )
+        resolved_output.parent.mkdir(parents=True, exist_ok=True)
+        resolved_output.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+    return {
+        **report,
+        "output_path": str(resolved_output) if resolved_output is not None else None,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Compare vector-only and adaptive GraphRAG retrieval."
+    )
+    parser.add_argument("--benchmark", type=Path, default=DEFAULT_BENCHMARK)
+    parser.add_argument("--chunks", type=Path, default=DEFAULT_CHUNKS)
+    parser.add_argument("--index", type=Path, default=DEFAULT_INDEX)
+    parser.add_argument("--graph", type=Path, default=DEFAULT_GRAPH)
+    parser.add_argument("--top-k", type=int, default=5)
+    parser.add_argument("--output", type=Path, default=None)
+
+    args = parser.parse_args()
+
+    if args.top_k < 1:
+        parser.error("--top-k must be positive.")
+
+    benchmark = load_json(args.benchmark)
+    questions = benchmark.get("questions", [])
+    print(f"Evaluating {len(questions)} questions...")
+    print(f"Vector candidate limit: {args.top_k}")
+    print(f"Graph candidate limit: 5")
+    print(f"Final result limit: {args.top_k}")
+
+    def _print_progress(
+        position: int,
+        total: int,
+        qid: str,
+        route: str,
+        vector_hit: bool,
+        adaptive_hit: bool,
+        added_count: int,
+    ) -> None:
+        print(
+            f"[{position:02d}/{total:02d}] "
+            f"{qid} | route={route:<18} "
+            f"vector_hit={str(vector_hit):<5} "
+            f"adaptive_hit={adaptive_hit} "
+            f"graph_added={added_count}"
+        )
+
+    report = run_retrieval_evaluation(
+        benchmark_path=args.benchmark,
+        chunks_path=args.chunks,
+        index_path=args.index,
+        graph_path=args.graph,
+        top_k=args.top_k,
+        output_path=args.output,
+        progress_callback=_print_progress,
+    )
+
+    vector_metrics = report["baseline"]["metrics"]
+    adaptive_metrics = report["adaptive_graphrag"]["metrics"]
+    routes = report["adaptive_graphrag"]["routes"]
+    graph_only_candidates = report["adaptive_graphrag"]["graph_addition_summary"]
+    difference = report["difference"]
 
     print("\n" + "=" * 65)
     print("RETRIEVAL EVALUATION")
@@ -250,13 +322,7 @@ def main():
     for metric, value in difference.items():
         print(f"  {metric}: {value:+.4f}")
 
-    output_path = args.output or (
-        args.benchmark.parent / "retrieval_evaluation.json"
-    )
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
-
-    print(f"\nReport saved to: {output_path}")
+    print(f"\nReport saved to: {report['output_path']}")
 
 
 if __name__ == "__main__":

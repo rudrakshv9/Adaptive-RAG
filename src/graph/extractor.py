@@ -32,11 +32,29 @@ from rich.progress import (
 # 1. CONFIGURATION
 # ==================================================
 
-load_dotenv()
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+MODEL = os.getenv("GEMINI_MODEL", DEFAULT_MODEL)
+client = None
 
-client = genai.Client()
 
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+def _get_model(model: str | None = None) -> str:
+    """Resolve the extraction model lazily when no explicit model is passed."""
+    if model:
+        return model
+    if MODEL != DEFAULT_MODEL:
+        return MODEL
+    load_dotenv()
+    return os.getenv("GEMINI_MODEL", MODEL)
+
+
+def get_client(provided_client=None):
+    """Return an injected/monkeypatched client or lazily create a Gemini client."""
+    if provided_client is not None:
+        return provided_client
+    if client is not None:
+        return client
+    load_dotenv()
+    return genai.Client()
 
 MAX_ATTEMPTS = 4
 MAX_WORKERS = 1
@@ -572,6 +590,7 @@ def extract_graph_data(
     chunk: dict,
     model: str | None = None,
     max_attempts: int = MAX_ATTEMPTS,
+    client=None,
 ) -> dict:
     """
     Extract entities and relationships from one chunk.
@@ -587,7 +606,8 @@ def extract_graph_data(
     if max_attempts < 1:
         raise ValueError("max_attempts must be at least 1.")
 
-    model = model or MODEL
+    model = _get_model(model)
+    active_client = get_client(client)
 
     retryable_server_errors = {500, 502, 503, 504}
 
@@ -597,7 +617,7 @@ def extract_graph_data(
             # Wait before starting the next API request.
             wait_for_request_slot()
 
-            response = client.models.generate_content(
+            response = active_client.models.generate_content(
                 model=model,
                 contents=chunk["text"],
                 config=types.GenerateContentConfig(
@@ -821,19 +841,21 @@ def extract_graph_batch(
     chunks: list[dict],
     model: str | None = None,
     max_attempts: int = MAX_ATTEMPTS,
+    client=None,
 ) -> dict[str, dict]:
     """Extract independent per-chunk graph results in one synchronous request."""
     if not chunks:
         return {}
     if len(chunks) == 1:
-        result = extract_graph_data(chunks[0], model, max_attempts)
+        result = extract_graph_data(chunks[0], model, max_attempts, client=client)
         return {chunks[0]["chunk_id"]: result}
     if len(chunks) > MAX_GROUP_SIZE:
         raise ValueError(f"A grouped request may contain at most {MAX_GROUP_SIZE} chunks.")
     if max_attempts < 1:
         raise ValueError("max_attempts must be at least 1.")
 
-    model = model or MODEL
+    model = _get_model(model)
+    active_client = get_client(client)
     input_payload = {
         "chunks": [
             {
@@ -851,7 +873,7 @@ def extract_graph_batch(
     for attempt in range(1, max_attempts + 1):
         try:
             wait_for_request_slot()
-            response = client.models.generate_content(
+            response = active_client.models.generate_content(
                 model=model,
                 contents=contents,
                 config=types.GenerateContentConfig(
@@ -900,8 +922,8 @@ def extract_graph_batch(
                     f"splitting {len(chunks)} chunks into smaller requests.[/yellow]"
                 )
                 midpoint = len(chunks) // 2
-                results = extract_graph_batch(chunks[:midpoint], model, max_attempts)
-                results.update(extract_graph_batch(chunks[midpoint:], model, max_attempts))
+                results = extract_graph_batch(chunks[:midpoint], model, max_attempts, client=client)
+                results.update(extract_graph_batch(chunks[midpoint:], model, max_attempts, client=client))
                 return results
             return _batch_failures(chunks, str(error), attempt)
         except Exception as error:
@@ -1114,10 +1136,13 @@ def get_summary(
 def run_bulk_extraction(
     max_workers: int = MAX_WORKERS,
     max_attempts: int = MAX_ATTEMPTS,
-    model: str = MODEL,
+    model: str | None = None,
     chunks_path: Path = CHUNKS_PATH,
     output_path: Path = OUTPUT_PATH,
     group_size: int = 1,
+    client=None,
+    progress_callback=None,
+    cancel_event=None,
 ) -> dict:
     """
     Process all chunks with concurrency, pacing and caching.
@@ -1138,6 +1163,7 @@ def run_bulk_extraction(
     if group_size < 1 or group_size > MAX_GROUP_SIZE:
         raise ValueError(f"group_size must be between 1 and {MAX_GROUP_SIZE}.")
 
+    model = _get_model(model)
     source_chunks = load_chunks(chunks_path)
     chunks = prepare_graph_extraction_chunks(source_chunks)
 
@@ -1152,6 +1178,10 @@ def run_bulk_extraction(
     cache = load_cache(output_path)
 
     results = cache["results"]
+    source_chunk_ids = {chunk["chunk_id"] for chunk in source_chunks}
+    stale_chunk_ids = [chunk_id for chunk_id in results if chunk_id not in source_chunk_ids]
+    for chunk_id in stale_chunk_ids:
+        del results[chunk_id]
 
     pending_chunks = []
     cached_count = 0
@@ -1197,6 +1227,8 @@ def run_bulk_extraction(
     console.print(f"Model: {model}\n")
 
     if not pending_chunks:
+        if stale_chunk_ids:
+            save_cache(cache, output_path)
 
         console.print(
             "[green]All chunks have already been extracted.[/green]"
@@ -1226,6 +1258,18 @@ def run_bulk_extraction(
         )
 
         pending_groups = group_pending_chunks(pending_chunks, group_size)
+        processed = 0
+
+        def _run_group(group_chunks_list):
+            if cancel_event is not None and cancel_event.is_set():
+                return None
+            return extract_graph_batch(
+                group_chunks_list,
+                model,
+                max_attempts,
+                client=client,
+            )
+
         with ThreadPoolExecutor(
             max_workers=max_workers,
             thread_name_prefix="gemini-extraction",
@@ -1233,10 +1277,8 @@ def run_bulk_extraction(
 
             future_to_group = {
                 executor.submit(
-                    extract_graph_batch,
+                    _run_group,
                     [chunk for chunk, _ in group],
-                    model,
-                    max_attempts,
                 ): group
                 for group in pending_groups
             }
@@ -1250,6 +1292,9 @@ def run_bulk_extraction(
                     extraction_results = future.result()
                 except Exception as error:
                     extraction_results = _batch_failures(group_chunks, str(error), max_attempts)
+
+                if extraction_results is None:
+                    raise InterruptedError("Graph extraction cancelled.")
 
                 for chunk in group_chunks:
                     chunk_id = chunk["chunk_id"]
@@ -1268,6 +1313,7 @@ def run_bulk_extraction(
 
                     # Checkpoint each chunk independently so completed results survive interruption.
                     save_cache(cache, output_path)
+                    processed += 1
                     if extraction_result.get("status") == "success":
                         newly_successful += 1
                         status = "[green]SUCCESS[/green]"
@@ -1276,6 +1322,13 @@ def run_bulk_extraction(
                         status = "[red]FAILED[/red]"
                     progress.console.print(f"{chunk_id}: {status}")
                     progress.advance(task)
+                    if progress_callback:
+                        progress_callback(processed, len(pending_chunks), chunk_id, extraction_result.get("status"))
+
+                if cancel_event is not None and cancel_event.is_set():
+                    for pending_future in future_to_group:
+                        pending_future.cancel()
+                    raise InterruptedError("Graph extraction cancelled.")
 
     summary = get_summary(
         results,

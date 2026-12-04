@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import re
 import statistics
 import time
 from datetime import datetime, timezone
@@ -10,43 +9,17 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from .answer import ANSWER_PROMPT_VERSION, answer_question
+from .answer import ANSWER_PROMPT_VERSION, _is_explicit_abstention, answer_question
 from .hybrid import GRAPH_PATH, HybridRetriever
 from .index import CHUNKS_PATH, INDEX_PATH, PROJECT_ROOT
 from .reranker import content_terms
 
 DEFAULT_SET_PATH = PROJECT_ROOT / "data" / "evaluation" / "sr71_rag_eval_v2.json"
 DEFAULT_RESULTS_DIR = PROJECT_ROOT / "data" / "evaluation" / "results"
-_ABSTENTION_PATTERNS = [
-    re.compile(r"\b(?:does not|doesn't|did not|didn't) (?:provide|specify|state|contain|report|mention|include|give|list)\b", re.I),
-    re.compile(r"\bnot (?:provided|specified|stated|available|reported)\b", re.I),
-    re.compile(r"\b(?:cannot|can't|could not|couldn't) (?:determine|find|answer)\b", re.I),
-    re.compile(r"\binsufficient (?:information|evidence)\b", re.I),
-    re.compile(r"\b(?:information|evidence) (?:is|was|appears) insufficient\b", re.I),
-    re.compile(r"\b(?:evidence|information|facts?)(?:\s+\w+){0,4}\s+(?:is|are|was|were)\s+insufficient\b", re.I),
-    re.compile(r"\binsufficient\b.{0,60}\bto\s+(?:state|provide|determine|find|answer|report)\b", re.I),
-    re.compile(
-        r"\bno\b.{0,40}\b(?:cost|price|amount|time|value|figure|data|information)\b"
-        r".{0,80}\b(?:provided|specified|stated|given|reported|mentioned|available|found|included|listed)\b",
-        re.I,
-    ),
-    re.compile(
-        r"\b(?:cost|price|amount|time|value|figure|data|information)\b.{0,80}"
-        r"\b(?:is|was|are|were)?\s*(?:not|never|isn't|wasn't)\s*"
-        r"(?:provided|specified|stated|given|reported|mentioned|available|found|included|listed)\b",
-        re.I,
-    ),
-    re.compile(
-        r"\bno (?:exact )?(?:cost|price|amount|time|value|figure|data|information)\b"
-        r".{0,80}\b(?:provided|specified|stated|given|reported|mentioned|available|found)\b",
-        re.I,
-    ),
-    re.compile(r"\bthe document doesn't mention\b", re.I),
-]
 
 
 def _abstained(answer: str) -> bool:
-    return any(pattern.search(answer) for pattern in _ABSTENTION_PATTERNS)
+    return _is_explicit_abstention(answer)
 
 
 def _fact_coverage(expected_facts: list[str], answer: str) -> dict:
@@ -137,7 +110,7 @@ def _run_case(
             client=client,
             retriever=retriever,
             retrieval_result=retrieval,
-            context_top_k=8,
+            context_top_k=top_k,
             use_cache=False,
         )
     except Exception as error:
@@ -306,6 +279,152 @@ def _summarize(records: list[dict], retrieval_only: bool, top_k: int) -> dict:
     return summary
 
 
+def run_evaluation(
+    set_path: Path = DEFAULT_SET_PATH,
+    *,
+    chunks_path: Path = CHUNKS_PATH,
+    index_path: Path = INDEX_PATH,
+    graph_path: Path = GRAPH_PATH,
+    case_ids: list[str] | set[str] | None = None,
+    limit: int | None = None,
+    top_k: int = 8,
+    retrieval_only: bool = False,
+    output_path: Path | None = None,
+    resume_from: Path | None = None,
+    client=None,
+    retriever: HybridRetriever | None = None,
+    progress_callback=None,
+) -> dict:
+    """Execute a retrieval or full RAG evaluation set and write the JSON report."""
+    set_path = Path(set_path)
+    evaluation_set = json.loads(set_path.read_text(encoding="utf-8"))
+    cases = evaluation_set.get("cases", [])
+    if case_ids:
+        selected = set(case_ids)
+        cases = [case for case in cases if case["id"] in selected]
+        missing = selected - {case["id"] for case in cases}
+        if missing:
+            raise ValueError(f"Unknown case ID(s): {', '.join(sorted(missing))}")
+    if limit is not None:
+        if limit < 1:
+            raise ValueError("--limit must be positive")
+        cases = cases[:limit]
+    if not cases:
+        raise ValueError("No evaluation cases selected")
+    if top_k < 1:
+        raise ValueError("--top-k must be positive")
+
+    previous_results = {}
+    if resume_from is not None:
+        resume_from = Path(resume_from)
+        if not resume_from.is_file():
+            raise FileNotFoundError(f"Resume file not found: {resume_from}")
+        previous = json.loads(resume_from.read_text(encoding="utf-8"))
+        expected_mode = "retrieval_only" if retrieval_only else "full"
+        if previous.get("set_id") != evaluation_set.get("set_id"):
+            raise ValueError("Resume file belongs to a different evaluation set")
+        if previous.get("mode") != expected_mode:
+            raise ValueError("Resume file uses a different evaluation mode")
+        if previous.get("top_k") != top_k:
+            raise ValueError("Resume file uses a different --top-k value")
+        if not retrieval_only and previous.get("answer_prompt_version") != ANSWER_PROMPT_VERSION:
+            raise ValueError("Resume file uses a different answer context/prompt version; start a fresh evaluation")
+        previous_results = {
+            record.get("case_id"): record
+            for record in previous.get("results", [])
+            if record.get("case_id")
+        }
+
+    if client is None:
+        from google import genai
+
+        load_dotenv()
+        client = genai.Client()
+
+    if retriever is None:
+        retriever = HybridRetriever(
+            chunks_path=chunks_path,
+            index_path=index_path,
+            graph_path=graph_path,
+            client=client,
+        )
+
+    records = []
+    for number, case in enumerate(cases, start=1):
+        prior = previous_results.get(case["id"])
+        same_case_data = (
+            prior is not None
+            and prior.get("question") == case.get("question")
+            and prior.get("answerable") == case.get("answerable")
+            and sorted(prior.get("relevant_chunk_ids", []))
+            == sorted(case.get("relevant_chunk_ids", []))
+        )
+        if retrieval_only:
+            prior_complete = prior is not None and "retrieval_seconds" in prior and "error" not in prior
+        else:
+            prior_complete = (
+                prior is not None
+                and "answer" in prior
+                and "error" not in prior
+                and "answer_error" not in prior
+            )
+        if same_case_data and prior_complete:
+            if not retrieval_only and "answer" in prior:
+                prior = dict(prior)
+                prior["abstained"] = _abstained(prior["answer"])
+                if prior.get("answerable") is False:
+                    prior["abstention_correct"] = prior["abstained"]
+            records.append(prior)
+            if progress_callback:
+                progress_callback(number, len(cases), f"{case['id']}: reusing completed result")
+            continue
+
+        if progress_callback:
+            progress_callback(number, len(cases), f"{case['id']}: {case['question']}")
+        try:
+            records.append(_run_case(
+                case,
+                retriever,
+                client,
+                retrieval_only=retrieval_only,
+                top_k=top_k,
+            ))
+        except Exception as error:
+            records.append({
+                "case_id": case["id"],
+                "category": case.get("category"),
+                "question": case.get("question"),
+                "answerable": case.get("answerable"),
+                "error": str(error),
+            })
+            if progress_callback:
+                progress_callback(number, len(cases), f"  ERROR: {error}")
+
+    summary = _summarize(records, retrieval_only, top_k)
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    resolved_output = Path(output_path) if output_path is not None else (
+        DEFAULT_RESULTS_DIR / f"{evaluation_set['set_id']}_{timestamp}.json"
+    )
+    resolved_output.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "set_id": evaluation_set.get("set_id"),
+        "mode": "retrieval_only" if retrieval_only else "full",
+        "top_k": top_k,
+        "answer_prompt_version": ANSWER_PROMPT_VERSION,
+        "embedding_model": getattr(retriever, "model", None),
+        "summary": summary,
+        "results": records,
+    }
+    resolved_output.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return {
+        **payload,
+        "output_path": str(resolved_output),
+    }
+
+
 def main() -> None:
     load_dotenv()
     parser = argparse.ArgumentParser(description="Evaluate hybrid RAG on a question set and corpus.")
@@ -325,118 +444,32 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    evaluation_set = json.loads(args.set_path.read_text(encoding="utf-8"))
-    cases = evaluation_set.get("cases", [])
-    if args.case:
-        selected = set(args.case)
-        cases = [case for case in cases if case["id"] in selected]
-        missing = selected - {case["id"] for case in cases}
-        if missing:
-            parser.error(f"Unknown case ID(s): {', '.join(sorted(missing))}")
-    if args.limit is not None:
-        if args.limit < 1:
-            parser.error("--limit must be positive")
-        cases = cases[:args.limit]
-    if not cases:
-        parser.error("No evaluation cases selected")
-    if args.top_k < 1:
-        parser.error("--top-k must be positive")
-
-    previous_results = {}
-    if args.resume_from:
-        if not args.resume_from.is_file():
-            parser.error(f"Resume file not found: {args.resume_from}")
-        previous = json.loads(args.resume_from.read_text(encoding="utf-8"))
-        expected_mode = "retrieval_only" if args.retrieval_only else "full"
-        if previous.get("set_id") != evaluation_set.get("set_id"):
-            parser.error("Resume file belongs to a different evaluation set")
-        if previous.get("mode") != expected_mode:
-            parser.error("Resume file uses a different evaluation mode")
-        if previous.get("top_k") != args.top_k:
-            parser.error("Resume file uses a different --top-k value")
-        if not args.retrieval_only and previous.get("answer_prompt_version") != ANSWER_PROMPT_VERSION:
-            parser.error("Resume file uses a different answer context/prompt version; start a fresh evaluation")
-        previous_results = {
-            record.get("case_id"): record
-            for record in previous.get("results", [])
-            if record.get("case_id")
-        }
-
-    from google import genai
-
-    client = genai.Client()
-    retriever = HybridRetriever(
-        chunks_path=args.chunks,
-        index_path=args.index,
-        graph_path=args.graph,
-        client=client,
-    )
-
-    records = []
-    for number, case in enumerate(cases, start=1):
-        prior = previous_results.get(case["id"])
-        same_case_data = (
-            prior is not None
-            and prior.get("question") == case.get("question")
-            and prior.get("answerable") == case.get("answerable")
-            and sorted(prior.get("relevant_chunk_ids", []))
-            == sorted(case.get("relevant_chunk_ids", []))
-        )
-        if args.retrieval_only:
-            prior_complete = prior is not None and "retrieval_seconds" in prior and "error" not in prior
+    def _print_progress(number: int, total: int, message: str) -> None:
+        if message.startswith("  ERROR:"):
+            print(message)
         else:
-            prior_complete = (
-                prior is not None
-                and "answer" in prior
-                and "error" not in prior
-                and "answer_error" not in prior
-            )
-        if same_case_data and prior_complete:
-            if not args.retrieval_only and "answer" in prior:
-                prior = dict(prior)
-                prior["abstained"] = _abstained(prior["answer"])
-                if prior.get("answerable") is False:
-                    prior["abstention_correct"] = prior["abstained"]
-            records.append(prior)
-            print(f"[{number}/{len(cases)}] {case['id']}: reusing completed result")
-            continue
+            print(f"[{number}/{total}] {message}")
 
-        print(f"[{number}/{len(cases)}] {case['id']}: {case['question']}")
-        try:
-            records.append(_run_case(
-                case,
-                retriever,
-                client,
-                retrieval_only=args.retrieval_only,
-                top_k=args.top_k,
-            ))
-        except Exception as error:
-            records.append({
-                "case_id": case["id"],
-                "category": case.get("category"),
-                "question": case.get("question"),
-                "answerable": case.get("answerable"),
-                "error": str(error),
-            })
-            print(f"  ERROR: {error}")
+    try:
+        report = run_evaluation(
+            set_path=args.set_path,
+            chunks_path=args.chunks,
+            index_path=args.index,
+            graph_path=args.graph,
+            case_ids=args.case,
+            limit=args.limit,
+            top_k=args.top_k,
+            retrieval_only=args.retrieval_only,
+            output_path=args.output,
+            resume_from=args.resume_from,
+            progress_callback=_print_progress,
+        )
+    except (ValueError, FileNotFoundError) as error:
+        parser.error(str(error))
 
-    summary = _summarize(records, args.retrieval_only, args.top_k)
     print("\nEvaluation summary:")
-    print(json.dumps(summary, indent=2))
-
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    output_path = args.output or (DEFAULT_RESULTS_DIR / f"{evaluation_set['set_id']}_{timestamp}.json")
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps({
-        "set_id": evaluation_set.get("set_id"),
-        "mode": "retrieval_only" if args.retrieval_only else "full",
-        "top_k": args.top_k,
-        "answer_prompt_version": ANSWER_PROMPT_VERSION,
-        "embedding_model": retriever.model,
-        "summary": summary,
-        "results": records,
-    }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"\nDetailed results: {output_path}")
+    print(json.dumps(report["summary"], indent=2))
+    print(f"\nDetailed results: {report['output_path']}")
 
 
 if __name__ == "__main__":

@@ -193,9 +193,12 @@ class HybridRetriever:
         self.model = model
         self.dimensions = dimensions
         self.client = client
-        self.chunks = _read_json(Path(chunks_path))
-        index = _read_json(Path(index_path))
-        self.graph = _read_json(Path(graph_path))
+        self.chunks_path = Path(chunks_path).resolve()
+        self.index_path = Path(index_path).resolve()
+        self.graph_path = Path(graph_path).resolve()
+        self.chunks = _read_json(self.chunks_path)
+        index = _read_json(self.index_path)
+        self.graph = _read_json(self.graph_path)
 
         if index.get("format_version") != 1:
             raise ValueError("Unsupported vector index format.")
