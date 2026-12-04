@@ -68,7 +68,7 @@ This file records problems, changes, measured results, and resume-ready outcomes
 - Improved candidate retrieval by widening the vector pool from 5 to 12, recovering a previously missed fuel-performance passage and raising answerable evidence recall from 90% to 100% at top 8.
 - Added resumable evaluation with bounded retries to recover from intermittent Gemini 503 responses without regenerating completed cases.
 
-Keep the 0.886 lexical coverage proxy labeled as approximate if it is mentioned. The cache-latency improvement above is from one repeated query and should be measured over a larger sample before using it as a rÃ©sumÃ© claim.
+Keep the 0.886 lexical coverage proxy labeled as approximate if it is mentioned. The cache-latency improvement above is from one repeated query and should be measured over a larger sample before using it as a resume claim.
 
 ### Local demo UI
 
@@ -201,7 +201,7 @@ Downstream vector indexing, graph extraction, and retrieval using this OCR-deriv
 
 
 
-## v0.2.0  FAISS, NetworkX, and LangChain Core integration
+## v0.2.0 - FAISS, NetworkX, and LangChain Core integration
 
 - **FAISS integration:** Replaced the production Python cosine-scoring loop with an exact, in-memory `faiss.IndexFlatIP` index. Corpus and query embeddings are normalized so inner-product scores represent cosine similarity. Existing cached embeddings are reused; no additional embedding API calls are required.
 - **NetworkX integration:** Added `MultiDiGraph` reconstruction in the hybrid retriever and adjacency-based traversal of incoming and outgoing edges. Directed relationships, parallel edges, evidence metadata, and deterministic edge ordering are preserved.
